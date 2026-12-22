@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05081a">
+<title>نقاشی با هوش مصنوعی — کنترل با حرکت دست</title>
+<style>
+  @font-face {
+    font-family: "Vazirmatn";
+    src: url("vendor/font/Vazirmatn.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    --bg: #05081a;
+    --panel: rgba(10, 16, 40, 0.72);
+    --line: rgba(140, 170, 255, 0.22);
+    --text: #eef2ff;
+    --muted: #9aa6d1;
+    --accent: #5eead4;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+    background: var(--bg); color: var(--text);
+    font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  }
+  video#cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #dim { position: fixed; inset: 0; background: rgba(5, 8, 26, 0.62); }
+  canvas#ink, canvas#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .hud { position: fixed; pointer-events: none; z-index: 5; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; backdrop-filter: blur(10px);
+  }
+  #top { top: 20px; right: 20px; left: 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  #brand { padding: 12px 20px; }
+  #brand h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.5px; }
+  #brand p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+  #modes { display: flex; gap: 8px; padding: 8px; pointer-events: auto; }
+  #modes button {
+    font: inherit; font-size: 16px; font-weight: 600; color: var(--muted);
+    background: transparent; border: 0; border-radius: 10px; padding: 10px 18px; cursor: pointer;
+  }
+  #modes button.on { background: var(--accent); color: #04221d; }
+  #modes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  #gesture {
+    bottom: 24px; right: 24px; padding: 14px 22px; min-width: 220px;
+  }
+  #gesture .k { font-size: 13px; color: var(--muted); }
+  #gesture .v { font-size: 30px; font-weight: 800; margin-top: 2px; }
+
+  #help { bottom: 24px; left: 24px; padding: 14px 20px; font-size: 16px; line-height: 2; }
+  #help b { color: var(--accent); font-weight: 700; }
+
+  #score {
+    top: 110px; left: 50%; transform: translateX(-50%);
+    padding: 10px 28px; display: none; gap: 28px; align-items: center; font-variant-numeric: tabular-nums;
+  }
+  #score.show { display: flex; }
+  #score .n { font-size: 40px; font-weight: 800; }
+  #score .l { font-size: 13px; color: var(--muted); }
+
+  #center {
+    inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+  }
+  #center .msg { font-size: 34px; font-weight: 800; text-shadow: 0 2px 30px #000; max-width: 80vw; line-height: 1.6; }
+  #center .sub { font-size: 20px; font-weight: 500; color: var(--muted); display: block; }
+
+  #privacy { bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+  @media (pointer: coarse), (max-width: 700px) {
+    .panel { backdrop-filter: none; background: rgba(10, 16, 40, 0.86); }
+  }
+  @media (max-width: 700px) {
+    #top { top: 10px; right: 10px; left: 10px; gap: 8px; align-items: stretch; flex-direction: column; }
+    #brand { padding: 8px 14px; }
+    #brand h1 { font-size: 18px; }
+    #brand p { display: none; }
+    #modes { justify-content: center; padding: 6px; }
+    #modes button { font-size: 14px; padding: 8px 14px; flex: 1; }
+    #gesture { bottom: auto; top: 118px; right: 10px; min-width: 0; padding: 8px 14px; }
+    #gesture .k { display: none; }
+    #gesture .v { font-size: 18px; margin: 0; }
+    #help { bottom: 26px; left: 10px; right: 10px; padding: 8px 14px; font-size: 13px; line-height: 1.8; }
+    #score { top: 118px; left: 10px; transform: none; padding: 6px 14px; gap: 14px; }
+    #score .n { font-size: 22px; }
+    #score .l { font-size: 11px; }
+    #center .msg { font-size: 22px; }
+    #center .sub { font-size: 15px; }
+    #privacy { font-size: 10px; }
+    #start h2 { font-size: 34px; }
+    #start p { font-size: 16px; }
+  }
+  #start {
+    position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px;
+    background: radial-gradient(ellipse at 50% 40%, #12204f 0%, var(--bg) 70%);
+  }
+  #start h2 { font-size: clamp(30px, 8.5vw, 56px); line-height: 1.35; margin: 0; font-weight: 900; text-wrap: balance; }
+  #start p { font-size: clamp(15px, 4.2vw, 20px); text-wrap: pretty; color: var(--muted); margin: 0; max-width: 620px; line-height: 1.9; }
+  #start button {
+    font: inherit; font-size: 24px; font-weight: 800; padding: 18px 64px; margin-top: 16px;
+    border: 0; border-radius: 999px; color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+    box-shadow: 0 10px 40px rgba(79, 110, 247, 0.45);
+    display: inline-flex; align-items: center; gap: 14px;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+  #start button:hover:not(:disabled) { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 50px rgba(79, 110, 247, 0.6); }
+  #start button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+  #start button:disabled { cursor: wait; animation: none; filter: saturate(0.6) brightness(0.85); font-size: 20px; }
+  #start button .spin {
+    width: 22px; height: 22px; border-radius: 50%; flex: none;
+    border: 3px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 10px 40px rgba(79, 110, 247, 0.45); }
+    50% { box-shadow: 0 10px 60px rgba(79, 110, 247, 0.8); }
+  }
+  @media (prefers-reduced-motion: reduce) { #start button { animation: none; } }
+  #start .err { color: #fca5a5; font-size: 17px; min-height: 1.5em; }
+  #bar { width: min(320px, 100%); height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, #3b82f6, #6366f1); transition: width 0.2s linear; }
+  #start { touch-action: none; }
+  #play { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.6; }
+  #start > :not(#play) { position: relative; z-index: 1; }
+  #tip { min-height: 3.6em; max-width: 520px; font-size: clamp(14px, 3.8vw, 17px); line-height: 1.8; color: #c7d2fe; transition: opacity 0.35s ease; }
+  #busy { display: none; max-width: 520px; font-size: clamp(14px, 3.8vw, 16px); line-height: 1.8; color: #fde68a; }
+  #start .note { font-size: 13px; color: var(--muted); }
+  #start { padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+
+
+  @media (max-width: 700px) {
+    #brand { display: none; }
+    #top { top: calc(10px + env(safe-area-inset-top)); }
+    #modes button { min-height: 44px; font-size: 15px; }
+    #gesture { top: calc(74px + env(safe-area-inset-top)); }
+    #score { top: calc(74px + env(safe-area-inset-top)); }
+    #help { bottom: calc(26px + env(safe-area-inset-bottom)); text-align: center; }
+    #privacy { bottom: calc(6px + env(safe-area-inset-bottom)); }
+    #start { gap: 14px; }
+    #start button { width: min(320px, 100%); justify-content: center; padding: 16px 24px; font-size: 20px; }
+    #start button:disabled { font-size: 17px; }
+  }
+  /* phone held sideways: little height, so drop the secondary panels */
+  @media (max-height: 480px) {
+    #brand, #privacy { display: none; }
+    #top { top: 8px; }
+    #help { font-size: 12px; line-height: 1.6; padding: 6px 12px; bottom: 8px; left: 8px; right: auto; }
+    #gesture { bottom: 8px; right: 8px; top: auto; padding: 6px 14px; min-width: 0; }
+    #gesture .k { display: none; }
+    #gesture .v { font-size: 18px; margin: 0; }
+    #score { top: 8px; left: 8px; transform: none; padding: 4px 12px; gap: 12px; }
+    #score .n { font-size: 20px; }
+    #start { gap: 8px; }
+    #start h2 { font-size: 28px; }
+    #start p { font-size: 14px; line-height: 1.6; }
+    #start button { padding: 10px 40px; font-size: 18px; margin-top: 4px; }
+  }
+  #center .big { display: block; font-size: clamp(90px, 28vw, 180px); font-weight: 900; line-height: 1; }
+  #toast {
+    left: 50%; bottom: 150px; transform: translate(-50%, 10px); padding: 10px 20px; white-space: nowrap;
+    font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px;
+    opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; flex: none; }
+  #modes #mute { flex: none; padding-inline: 12px; display: flex; align-items: center; justify-content: center; color: var(--text); }
+  #modes #mute.off { color: var(--muted); }
+  #mute svg { display: block; }
+  #help { pointer-events: auto; cursor: pointer; }
+  #help .mini { display: none; font-weight: 700; }
+  #help.min { padding: 8px 18px; line-height: 1.6; }
+  #help.min .full { display: none; }
+  #help.min .mini { display: block; }
+  @media (max-width: 700px) {
+    #help.min { left: 50%; right: auto; transform: translateX(-50%); white-space: nowrap; }
+    #toast { bottom: calc(140px + env(safe-area-inset-bottom)); font-size: 15px; }
+  }
+  @media (max-height: 480px) { #toast { bottom: 56px; } }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="dim"></div>
+<canvas id="ink"></canvas>
+<canvas id="stage"></canvas>
+
+<div id="top" class="hud">
+  <div id="brand" class="panel">
+    <h1>نقاشی با هوش مصنوعی</h1>
+    <p>بینایی ماشین زنده، داخل همین مرورگر</p>
+  </div>
+  <div id="modes" class="panel">
+    <button data-mode="draw" class="on">نقاشی با نور</button>
+    <button data-mode="game">شکار حباب</button>
+    <button id="mute" type="button" aria-label="قطع و وصل صدا"></button>
+  </div>
+</div>
+
+<div id="score" class="hud panel">
+  <div><div class="n" id="sTime">۳۰</div><div class="l">ثانیه</div></div>
+  <div><div class="n" id="sScore">۰</div><div class="l">امتیاز</div></div>
+  <div><div class="n" id="sBest">۰</div><div class="l">رکورد تو</div></div>
+</div>
+
+<div id="center" class="hud"><div class="msg" id="msg"></div></div>
+
+<div id="gesture" class="hud panel">
+  <div class="k">ژست تشخیص‌داده‌شده</div>
+  <div class="v" id="gName">—</div>
+</div>
+<div id="help" class="hud panel"></div>
+<div id="toast" class="hud panel" aria-live="polite"></div>
+<div id="privacy" class="hud">تصویر دوربین از این دستگاه خارج نمی‌شود؛ همه پردازش محلی است.</div>
+
+<div id="start">
+  <canvas id="play"></canvas>
+  <h2>نقاشی با هوش مصنوعی</h2>
+  <p>دستت را جلوی دوربین بگیر. هوش مصنوعی ۲۱ نقطه از دست را در لحظه دنبال می‌کند و با ژست‌ها نقاشی می‌کنی.</p>
+  <button id="go" disabled><span class="spin"></span><span>در حال آماده‌سازی…</span></button>
+  <div id="bar"><i></i></div>
+  <div id="busy" role="status">چند لحظه صبر کن؛ تا آماده شدن مدل، نقاشی روی این صفحه کار نمی‌کند.</div>
+  <div id="tip" aria-live="polite"></div>
+  <div class="note">تصویر دوربین ذخیره یا ارسال نمی‌شود.</div>
+  <div class="err" id="err"></div>
+</div>
+
+<script>
+// Waiting-screen toy: runs before the heavy model code loads. Visitors can doodle with a finger
+// or mouse while a looping light trail draws itself. Rotating tips teach the gestures.
+// The trail is drawn in a Web Worker (OffscreenCanvas) so it keeps moving while the page's main
+// thread is busy compiling and initialising the model.
+(function () {
+  const start = document.getElementById("start"), c = document.getElementById("play");
+  const tip = document.getElementById("tip");
+  const TIPS = [
+    "تا آماده شدن، با انگشتت روی همین صفحه نقاشی کن.",
+    "داخل برنامه: فقط انگشت اشاره را بالا بگیر تا خط بکشی.",
+    "دو انگشت را به نشانه پیروزی بالا بگیر تا رنگ عوض شود. مشت کن تا قلم بالا برود.",
+    "کف دستت را باز نگه دار تا صفحه پاک شود.",
+    "هوش مصنوعی ۲۱ نقطه از دستت را در لحظه پیدا می‌کند.",
+    "همه‌چیز داخل همین دستگاه پردازش می‌شود، بدون سرور.",
+  ];
+  let ti = 0;
+  function showTip() {
+    tip.style.opacity = 0;
+    setTimeout(() => { tip.textContent = TIPS[ti++ % TIPS.length]; tip.style.opacity = 1; }, 350);
+  }
+  showTip();
+  const tipTimer = setInterval(showTip, 3800);
+
+  // Self-contained drawing engine: no outside references, so its source can be shipped to a worker.
+  function makeEngine(canvas, raf, calm) {
+    const x = canvas.getContext("2d");
+    let w = canvas.width, h = canvas.height, hue = 200, t = Math.random() * 100, ghost = null, run = true, prev = 0;
+    function seg(p, q, width) {
+      x.strokeStyle = "hsl(" + hue + " 90% 66%)"; x.lineWidth = width; x.lineCap = "round";
+      x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(q.x, q.y); x.stroke();
+      hue = (hue + 1.2) % 360;
+    }
+    function loop(now) {
+      if (!run) return;
+      const step = prev ? Math.min((now - prev) / 16.667, 4) : 1;
+      prev = now;
+      x.globalCompositeOperation = "destination-out";
+      x.fillStyle = "rgba(0, 0, 0, " + Math.min(1, 0.04 * step) + ")"; x.fillRect(0, 0, w, h);
+      x.globalCompositeOperation = "source-over";
+      if (!calm) {
+        t += 0.022 * step;
+        const p = { x: w / 2 + Math.cos(t * 1.3) * w * 0.38, y: h / 2 + Math.sin(t * 2.1) * h * 0.34 };
+        if (ghost) seg(ghost, p, 4);
+        ghost = p;
+      }
+      raf(loop);
+    }
+    raf(loop);
+    return {
+      size(W, H) { w = canvas.width = W; h = canvas.height = H; ghost = null; },
+      stroke(p, q) { seg(p, q, 6); },
+      stop() { run = false; },
+    };
+  }
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  c.width = start.clientWidth; c.height = start.clientHeight;
+  let api = null;
+  if (c.transferControlToOffscreen && window.Worker) {
+    try {
+      const src = makeEngine.toString() + `
+        let e;
+        const raf = self.requestAnimationFrame ? self.requestAnimationFrame.bind(self) : (f) => setTimeout(() => f(performance.now()), 16);
+        onmessage = (m) => {
+          const d = m.data;
+          if (d.canvas) e = makeEngine(d.canvas, raf, d.calm);
+          else if (d.size) e.size(d.size[0], d.size[1]);
+          else if (d.stroke) e.stroke(d.stroke[0], d.stroke[1]);
+          else if (d.stop) { e.stop(); close(); }
+        };`;
+      const worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+      const off = c.transferControlToOffscreen();
+      worker.postMessage({ canvas: off, calm }, [off]);
+      api = {
+        size: (W, H) => worker.postMessage({ size: [W, H] }),
+        stroke: (p, q) => worker.postMessage({ stroke: [p, q] }),
+        stop: () => worker.postMessage({ stop: true }),
+      };
+    } catch (err) { console.warn("worker trail unavailable", err); }
+  }
+  if (!api) {
+    try { api = makeEngine(c, window.requestAnimationFrame.bind(window), calm); }
+    catch (err) { api = { size() {}, stroke() {}, stop() {} }; }
+  }
+
+  window.addEventListener("resize", () => api.size(start.clientWidth, start.clientHeight));
+
+  let last = null;
+  start.addEventListener("pointerdown", (e) => { last = { x: e.clientX, y: e.clientY }; });
+  start.addEventListener("pointermove", (e) => {
+    // If the page was busy, the browser hands over all the missed positions at once: draw them all.
+    const missed = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const c of missed.length ? missed : [e]) {
+      const p = { x: c.clientX, y: c.clientY };
+      if (last) api.stroke(last, p);
+      last = p;
+    }
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) start.addEventListener(ev, () => { last = null; });
+
+  const watch = setInterval(() => {
+    if (start.style.display === "none") { api.stop(); clearInterval(tipTimer); clearInterval(watch); }
+  }, 500);
+})();
+</script>
+
+<script type="module">
+import { FilesetResolver, HandLandmarker } from "./vendor/vision_bundle.mjs";
+
+const $ = (id) => document.getElementById(id);
+const video = $("cam"), stage = $("stage"), ctx = stage.getContext("2d");
+const ink = $("ink"), inkCtx = ink.getContext("2d");
+// Phones and tablets: lighter rendering, one hand, smaller camera frame.
+const LITE = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
+const glow = (c, color, blur) => { if (!LITE) { c.shadowColor = color; c.shadowBlur = blur; } };
+const fa = (n) => Math.round(n).toLocaleString("fa-IR");
+
+// ---------- sound + haptics: synthesised with Web Audio, no audio files to download ----------
+let audio = null, muted = localStorage.getItem("muted") === "1";
+function initAudio() { // must be called from a tap/click, browsers block audio before that
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+  } catch (e) { console.warn("audio unavailable", e); }
+}
+function tone(freq, dur, { type = "sine", vol = 0.18, at = 0, slide = 0 } = {}) {
+  if (!audio || muted) return;
+  const t = audio.currentTime + at, o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * slide), t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(audio.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+const buzz = (pattern) => { if (!muted && navigator.vibrate) navigator.vibrate(pattern); };
+const sfx = {
+  start() { tone(523, 0.12); tone(784, 0.2, { at: 0.09 }); },
+  mode() { tone(600, 0.07, { type: "triangle", vol: 0.1 }); },
+  color(i) { tone(440 * Math.pow(2, i / 6), 0.15, { type: "triangle" }); buzz(15); },
+  clear() { tone(700, 0.35, { type: "sawtooth", vol: 0.07, slide: 0.2 }); buzz(40); },
+  pop(r) { tone(950 - r * 8, 0.09, { vol: 0.22, slide: 0.45 }); buzz(10); },
+  cross() { tone(1175, 0.16, { type: "triangle", vol: 0.13 }); tone(1568, 0.24, { type: "triangle", vol: 0.11, at: 0.06 }); buzz(12); },
+  tick() { tone(880, 0.06, { type: "square", vol: 0.06 }); },
+  go() { [523, 659, 784].forEach((f, i) => tone(f, 0.1, { at: i * 0.1 })); tone(1047, 0.25, { at: 0.3 }); buzz(30); },
+  over() { tone(659, 0.14); tone(523, 0.14, { at: 0.14 }); tone(392, 0.3, { at: 0.28 }); },
+  record() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.16, { at: i * 0.09, type: "triangle" })); buzz([40, 40, 80]); },
+};
+
+let toastTimer = 0;
+function toast(html) {
+  const el = $("toast");
+  el.innerHTML = html; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1300);
+}
+
+const COLORS = ["#5eead4", "#f472b6", "#facc15", "#60a5fa", "#a78bfa", "#fb923c"];
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+               [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const HELP = {
+  draw: "<b>انگشت اشاره ☝️</b> = کشیدن &nbsp;·&nbsp; <b>مشت ✊</b> = توقف<br><b>پیروزی ✌️</b> = تغییر رنگ<br><b>کف دست باز ✋</b> (نگه دار) = پاک کردن",
+  game: "<b>کف دست باز ✋</b> (نگه دار) = شروع<br><b>نوک انگشت اشاره ☝️</b> = ترکاندن حباب<br><b>۳۰ ثانیه ⏱️</b> وقت داری",
+};
+
+let W = 0, H = 0, dpr = 1;
+let landmarker = null, mode = "draw", lastVideoTime = -1, hands = [];
+let colorIdx = 0, lastHandSeen = 0, hasDrawn = false, cameraOn = false;
+const handState = [newHandState(), newHandState()];
+const particles = [], pops = []; // pops = floating "+1" score labels
+// Crossing detection: the screen is split into small cells; each cell remembers which stroke
+// first passed through it and its order among that stroke's cells. Counting cells (not distance)
+// means a jittery, almost-still fingertip never looks like a line doubling back on itself.
+const CELL = 12, grid = new Map();
+let strokeSeq = 0, lastCross = 0, crossCount = 0;
+const game = { state: "idle", bubbles: [], score: 0, endsAt: 0, nextSpawn: 0, best: +(localStorage.getItem("best") || 0), shownUntil: 0 };
+
+const textCache = {};
+function setText(id, v) { if (textCache[id] !== v) { textCache[id] = v; $(id).textContent = v; } }
+
+function nextColor() {
+  colorIdx = (colorIdx + 1) % COLORS.length;
+  sfx.color(colorIdx);
+  toast('<i style="background:' + COLORS[colorIdx] + '"></i>رنگ عوض شد');
+}
+
+// Called once per frame while drawing, before the new segment is inked.
+// A meeting = the pen enters a cell owned by another stroke, or by this same stroke much earlier
+// along its path (a loop closing). The last ten cells of the same stroke are just the pen's own tail.
+function crossCheck(st, now) {
+  const p = { x: st.px, y: st.py }, d = dist(st.last, p);
+  const cx = (p.x / CELL) | 0, cy = (p.y / CELL) | 0;
+  let hit = false;
+  for (let dx = -1; dx <= 1 && !hit; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const e = grid.get((cx + dx) * 8192 + cy + dy);
+      if (e && (e.id !== st.strokeId || st.cells - e.seq > 10)) { hit = true; break; }
+    }
+  }
+  if (hit && !st.onInk && now - lastCross > 300) {
+    lastCross = now; crossCount++;
+    sfx.cross();
+    burst(p.x, p.y, "#ffffff", 12);
+  }
+  st.onInk = hit; // edge-triggered: tracing along an old line chimes once, not continuously
+  const n = Math.max(1, Math.ceil(d / (CELL / 2)));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const key = (((st.last.x + (p.x - st.last.x) * t) / CELL) | 0) * 8192 + (((st.last.y + (p.y - st.last.y) * t) / CELL) | 0);
+    if (!grid.has(key)) grid.set(key, { id: st.strokeId, seq: ++st.cells });
+  }
+}
+
+// Lift the pen: ink the last half-segment that curve smoothing was still holding back.
+function penUp(st) {
+  if (st.last && st.mid) {
+    inkCtx.save();
+    inkCtx.strokeStyle = COLORS[colorIdx]; inkCtx.lineCap = "round"; inkCtx.lineWidth = 7;
+    inkCtx.beginPath(); inkCtx.moveTo(st.mid.x, st.mid.y); inkCtx.lineTo(st.last.x, st.last.y); inkCtx.stroke();
+    inkCtx.restore();
+  }
+  st.last = null; st.mid = null;
+}
+
+function newHandState() {
+  return { pinching: false, last: null, px: 0, py: 0, victorySince: 0, victoryFired: false, palmSince: 0 };
+}
+
+function resize() {
+  dpr = LITE ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  grid.clear();
+  const keep = document.createElement("canvas");
+  keep.width = ink.width; keep.height = ink.height;
+  if (ink.width) keep.getContext("2d").drawImage(ink, 0, 0);
+  for (const c of [stage, ink]) { c.width = W * dpr; c.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  inkCtx.setTransform(1, 0, 0, 1, 0, 0);
+  if (keep.width) inkCtx.drawImage(keep, 0, 0, ink.width, ink.height);
+  inkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------- video mapping (cover fit, mirrored) ----------
+function fit() {
+  const vw = video.videoWidth || 1280, vh = video.videoHeight || 720;
+  const s = Math.max(W / vw, H / vh);
+  const dw = vw * s, dh = vh * s;
+  return { dw, dh, ox: (W - dw) / 2, oy: (H - dh) / 2 };
+}
+function toScreen(lm, f) {
+  return { x: W - (f.ox + lm.x * f.dw), y: f.oy + lm.y * f.dh };
+}
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// ---------- gesture recognition from 21 landmarks ----------
+function readGesture(p, st) {
+  const palm = dist(p[0], p[9]) || 1;
+  const ext = (tip, pip) => dist(p[tip], p[0]) > dist(p[pip], p[0]) * 1.12;
+  const idx = ext(8, 6), mid = ext(12, 10), ring = ext(16, 14), pinky = ext(20, 18);
+  const count = idx + mid + ring + pinky;
+  const pd = dist(p[4], p[8]) / palm;
+  st.pinching = st.pinching ? pd < 0.45 : pd < 0.28;
+
+  if (st.pinching && !(mid && ring && pinky && pd > 0.2)) return { id: "pinch", name: "نیشگون 🤏" };
+  st.pinching = false;
+  if (count === 4) return { id: "palm", name: "کف دست باز ✋" };
+  if (count === 0) return { id: "fist", name: "مشت ✊" };
+  if (idx && !mid && !ring && !pinky) return { id: "point", name: "اشاره ☝️" };
+  if (idx && mid && !ring && !pinky) return { id: "victory", name: "پیروزی ✌️" };
+  return { id: "n", name: fa(count) + " انگشت" };
+}
+
+// ---------- effects ----------
+function burst(x, y, color, n = 18) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 6;
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color });
+  }
+}
+function drawParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const q = particles[i];
+    q.x += q.vx * step; q.y += q.vy * step; q.vy += 0.15 * step; q.life -= 0.025 * step;
+    if (q.life <= 0) { particles.splice(i, 1); continue; }
+    ctx.globalAlpha = q.life; ctx.fillStyle = q.color;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 4 * q.life + 1, 0, 7); ctx.fill();
+  }
+  ctx.textAlign = "center"; ctx.direction = "ltr"; ctx.font = "800 28px Vazirmatn, sans-serif";
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const q = pops[i];
+    q.y -= 1.4 * step; q.life -= 0.022 * step;
+    if (q.life <= 0) { pops.splice(i, 1); continue; }
+    ctx.globalAlpha = Math.min(1, q.life * 1.5); ctx.fillStyle = q.color;
+    ctx.fillText(q.text, q.x, q.y);
+  }
+  ctx.globalAlpha = 1;
+}
+function ring(x, y, r, progress, color) {
+  ctx.lineWidth = 6; ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2); ctx.stroke();
+}
+function drawSkeleton(p, color) {
+  ctx.save();
+  glow(ctx, color, 14);
+  ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const [a, b] of BONES) { ctx.moveTo(p[a].x, p[a].y); ctx.lineTo(p[b].x, p[b].y); }
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  for (const q of p) { ctx.beginPath(); ctx.arc(q.x, q.y, 3.5, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+// ---------- mode: draw ----------
+function updateDraw(p, st, g, now) {
+  const color = COLORS[colorIdx];
+  if (g.id === "point") {
+    const tx = p[8].x, ty = p[8].y; // pen sits on the index fingertip
+    st.drawAt = now;
+    if (!st.last) {
+      st.px = tx; st.py = ty; st.last = { x: tx, y: ty }; st.mid = { x: tx, y: ty };
+      st.strokeId = ++strokeSeq; st.cells = 0; st.onInk = true; // starting on top of old ink is not a meeting
+    }
+    hasDrawn = true;
+    const k = Math.min(1, 0.55 + Math.hypot(tx - st.px, ty - st.py) / 60); // fast moves follow instantly, slow ones stay steady
+    st.px += (tx - st.px) * k; st.py += (ty - st.py) * k;
+    crossCheck(st, now);
+    // Curve from the previous midpoint to the new one, bending through the last pen point:
+    // corners come out round instead of a chain of straight segments.
+    const mid = { x: (st.last.x + st.px) / 2, y: (st.last.y + st.py) / 2 };
+    const curve = () => {
+      inkCtx.beginPath(); inkCtx.moveTo(st.mid.x, st.mid.y);
+      inkCtx.quadraticCurveTo(st.last.x, st.last.y, mid.x, mid.y); inkCtx.stroke();
+    };
+    inkCtx.save();
+    inkCtx.strokeStyle = color; inkCtx.lineCap = "round"; inkCtx.lineJoin = "round";
+    if (LITE) { inkCtx.globalAlpha = 0.25; inkCtx.lineWidth = 16; curve(); inkCtx.globalAlpha = 1; }
+    else glow(inkCtx, color, 18);
+    inkCtx.lineWidth = 7; curve();
+    inkCtx.restore();
+    st.mid = mid;
+    st.last = { x: st.px, y: st.py };
+    // live bridge from the inked curve to the fingertip, plus the pen dot
+    ctx.strokeStyle = color; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(mid.x, mid.y); ctx.lineTo(st.px, st.py); ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(st.px, st.py, 10, 0, 7); ctx.fill();
+  } else if (now - (st.drawAt || 0) > 180 || g.id === "victory" || g.id === "palm" || g.id === "fist") {
+    penUp(st); // a one-frame misread does not break the line; a real gesture change lifts the pen
+  }
+
+  if (g.id === "victory") {
+    if (!st.victorySince) st.victorySince = now;
+    if (!st.victoryFired && now - st.victorySince > 350) {
+      nextColor(); st.victoryFired = true;
+      burst(p[8].x, p[8].y, COLORS[colorIdx], 24);
+    }
+  } else { st.victorySince = 0; st.victoryFired = false; }
+
+  if (g.id === "palm") {
+    if (!st.palmSince) st.palmSince = now;
+    const t = (now - st.palmSince) / 1600; // hold an open palm this long (ms) to clear
+    ring(p[9].x, p[9].y, 46, Math.min(t, 1), "#fca5a5");
+    if (t >= 1) {
+      inkCtx.clearRect(0, 0, W, H); grid.clear(); st.palmSince = 0;
+      burst(p[9].x, p[9].y, "#fca5a5", 40);
+      sfx.clear(); toast("صفحه پاک شد");
+    }
+  } else st.palmSince = 0;
+}
+
+// ---------- soap bubbles: each one is painted once into a small sprite, then just stamped ----------
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+}
+function bubbleSprite(r, color) {
+  const half = r + 6, c = document.createElement("canvas"), k = 2; // 2x pixels so the edge stays crisp
+  c.width = c.height = half * 2 * k;
+  const x = c.getContext("2d");
+  x.scale(k, k);
+  // thin film: almost clear in the middle, tinted and brighter toward the edge
+  const body = x.createRadialGradient(half, half, r * 0.2, half, half, r);
+  body.addColorStop(0, "rgba(255,255,255,0.03)");
+  body.addColorStop(0.7, rgba(color, 0.1));
+  body.addColorStop(0.93, rgba(color, 0.38));
+  body.addColorStop(1, "rgba(255,255,255,0.7)");
+  x.fillStyle = body; x.beginPath(); x.arc(half, half, r, 0, 7); x.fill();
+  // rim with a soap-film colour shift
+  const rim = x.createLinearGradient(half - r, half - r, half + r, half + r);
+  rim.addColorStop(0, "rgba(255,255,255,0.95)");
+  rim.addColorStop(0.35, rgba(color, 0.9));
+  rim.addColorStop(0.7, "rgba(160,205,255,0.85)");
+  rim.addColorStop(1, "rgba(255,175,230,0.85)");
+  x.strokeStyle = rim; x.lineWidth = 2; x.beginPath(); x.arc(half, half, r - 1, 0, 7); x.stroke();
+  // window-shaped highlight, top left
+  x.save(); x.translate(half - r * 0.38, half - r * 0.42); x.rotate(-0.7);
+  x.fillStyle = "rgba(255,255,255,0.85)"; x.beginPath(); x.ellipse(0, 0, r * 0.26, r * 0.11, 0, 0, 7); x.fill();
+  x.restore();
+  x.fillStyle = "rgba(255,255,255,0.55)"; x.beginPath(); x.arc(half - r * 0.1, half - r * 0.64, r * 0.05, 0, 7); x.fill();
+  // faint light bouncing off the lower right inside edge
+  x.strokeStyle = "rgba(255,255,255,0.35)"; x.lineWidth = 2; x.lineCap = "round";
+  x.beginPath(); x.arc(half, half, r * 0.78, 0.5, 1.25); x.stroke();
+  return { img: c, half };
+}
+
+// ---------- mode: game ----------
+function startRound(now) {
+  game.state = "count"; game.score = 0; game.bubbles = [];
+  game.countUntil = now + 3000; game.lastTick = 0; game.newRecord = false;
+}
+function updateGameHand(p, st, g, now) {
+  if (game.state === "count") return;
+  if (game.state !== "play") {
+    if (g.id === "palm" && now > game.shownUntil) {
+      if (!st.palmSince) st.palmSince = now;
+      const t = (now - st.palmSince) / 800;
+      ring(p[9].x, p[9].y, 46, Math.min(t, 1), "#5eead4");
+      if (t >= 1) { st.palmSince = 0; startRound(now); }
+    } else st.palmSince = 0;
+    return;
+  }
+  const tip = p[8];
+  ctx.save(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; glow(ctx, "#fff", 12);
+  ctx.beginPath(); ctx.arc(tip.x, tip.y, 14, 0, 7); ctx.stroke(); ctx.restore();
+  for (let i = game.bubbles.length - 1; i >= 0; i--) {
+    const b = game.bubbles[i];
+    if (Math.hypot(b.x - tip.x, b.y - tip.y) < b.r + 14) {
+      const pts = b.r < 34 ? 3 : 1; // small bubbles are worth more
+      game.bubbles.splice(i, 1); game.score += pts;
+      burst(b.x, b.y, b.color, 22);
+      pops.push({ x: b.x, y: b.y, text: "+" + fa(pts), life: 1, color: pts > 1 ? "#facc15" : "#fff" });
+      sfx.pop(b.r);
+    }
+  }
+}
+function updateGameWorld(now) {
+  if (game.state === "count") {
+    const n = Math.ceil((game.countUntil - now) / 1000);
+    if (n > 0 && n !== game.lastTick) { game.lastTick = n; sfx.tick(); }
+    if (now >= game.countUntil) {
+      game.state = "play"; game.endsAt = now + 30000; game.nextSpawn = now; game.lastTick = 0;
+      sfx.go();
+    }
+  }
+  if (game.state === "play") {
+    const left = Math.ceil((game.endsAt - now) / 1000);
+    if (left <= 3 && left > 0 && left !== game.lastTick) { game.lastTick = left; sfx.tick(); }
+    if (now >= game.nextSpawn) {
+      const r = 26 + Math.random() * 30;
+      const color = COLORS[(Math.random() * COLORS.length) | 0];
+      game.bubbles.push({
+        x: r + Math.random() * (W - 2 * r), y: H + r, r, color,
+        vy: H / (3.2 + Math.random() * 2.8), wob: Math.random() * 7, // px per second: crosses the screen in about 3 to 6 seconds
+        ...bubbleSprite(r, color),
+      });
+      game.nextSpawn = now + 380 + Math.random() * 300;
+    }
+    if (now >= game.endsAt) {
+      game.state = "over"; game.shownUntil = now + 2500;
+      game.newRecord = game.score > game.best && game.score > 0;
+      if (game.newRecord) {
+        game.best = game.score; localStorage.setItem("best", game.best);
+        sfx.record();
+        for (let i = 0; i < 6; i++) burst(W * (0.15 + 0.14 * i), H * 0.32, COLORS[i], 26);
+      } else sfx.over();
+      for (const b of game.bubbles) burst(b.x, b.y, b.color, 8);
+      game.bubbles = [];
+    }
+  }
+  for (let i = game.bubbles.length - 1; i >= 0; i--) {
+    const b = game.bubbles[i];
+    b.y -= b.vy * step / 60; b.wob += 0.04 * step; b.x += Math.sin(b.wob) * 0.8 * step;
+    if (b.y < -b.r) { game.bubbles.splice(i, 1); continue; }
+    const squish = 1 + Math.sin(b.wob * 2.3) * 0.045; // bubbles wobble slightly out of round as they rise
+    ctx.save();
+    ctx.translate(b.x, b.y); ctx.scale(squish, 2 - squish);
+    ctx.drawImage(b.img, -b.half, -b.half, b.half * 2, b.half * 2);
+    ctx.restore();
+  }
+  setText("sTime", fa(game.state === "play" ? Math.ceil((game.endsAt - now) / 1000) : 30));
+  setText("sScore", fa(game.score));
+  setText("sBest", fa(game.best));
+}
+
+// ---------- detection: run the moment a camera frame arrives, not on the next paint ----------
+const useRVFC = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+function detect() {
+  try { hands = landmarker.detectForVideo(video, performance.now()).landmarks || []; } catch (e) { console.error(e); }
+}
+function onVideoFrame() { detect(); video.requestVideoFrameCallback(onVideoFrame); }
+
+// ---------- main loop ----------
+let lastFrame = 0, step = 1; // step = elapsed time in 60fps-frame units, so motion speed does not depend on frame rate
+function frame() {
+  const now = performance.now();
+  step = lastFrame ? Math.min((now - lastFrame) / 16.667, 6) : 1;
+  lastFrame = now;
+  if (!useRVFC && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    detect();
+  }
+  const f = fit();
+  ctx.clearRect(0, 0, W, H);
+  if (mode === "game") updateGameWorld(now);
+
+  let label = "—";
+  for (let i = 0; i < 2; i++) {
+    const st = handState[i];
+    if (!hands[i]) { if (mode === "draw") penUp(st); else st.last = null; st.pinching = false; st.palmSince = 0; st.victorySince = 0; continue; }
+    const p = hands[i].map((lm) => toScreen(lm, f));
+    const g = readGesture(p, st);
+    if (label === "—") label = g.name;
+    drawSkeleton(p, mode === "draw" ? COLORS[colorIdx] : "#5eead4");
+    if (mode === "draw") updateDraw(p, st, g, now); else updateGameHand(p, st, g, now);
+  }
+  if (hands.length) lastHandSeen = now;
+  drawParticles();
+
+  setText("gName", label);
+  let msg = "";
+  if (mode === "game" && game.state === "count")
+    msg = '<span class="big">' + fa(Math.max(1, Math.ceil((game.countUntil - now) / 1000))) + "</span>";
+  else if (now - lastHandSeen > 1500) msg = "دستت را جلوی دوربین بگیر ✋";
+  else if (mode === "draw" && !hasDrawn) msg = "فقط انگشت اشاره‌ات را بالا بگیر و روی هوا بکش ☝️";
+  else if (mode === "game" && game.state === "idle") msg = "کف دستت را باز نگه دار تا بازی شروع شود ✋";
+  else if (mode === "game" && game.state === "over")
+    msg = (game.newRecord ? "رکورد جدید! 🎉<br>" : "") + "امتیاز تو: " + fa(game.score) +
+          '<span class="sub">برای دور بعد کف دستت را باز نگه دار</span>';
+  if ($("msg").innerHTML !== msg) $("msg").innerHTML = msg;
+
+  requestAnimationFrame(frame);
+}
+
+function setMode(m) {
+  mode = m;
+  for (const b of document.querySelectorAll("#modes button[data-mode]")) b.classList.toggle("on", b.dataset.mode === m);
+  for (const st of handState) penUp(st);
+  $("help").innerHTML = '<div class="full">' + HELP[m] + '</div><div class="mini">نمایش راهنما</div>';
+  armHelp();
+  $("score").classList.toggle("show", m === "game");
+  ink.style.display = m === "draw" ? "block" : "none";
+  if (m === "game") { game.state = "idle"; game.bubbles = []; game.score = 0; }
+}
+// Help panel: tap to fold or unfold. On phones it folds itself after a while to free the screen.
+let helpTimer = 0;
+function armHelp() {
+  clearTimeout(helpTimer);
+  $("help").classList.remove("min");
+  if (LITE && cameraOn) helpTimer = setTimeout(() => $("help").classList.add("min"), 12000);
+}
+$("help").addEventListener("click", () => { clearTimeout(helpTimer); $("help").classList.toggle("min"); });
+
+const SVG_HEAD = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" fill="currentColor"/>';
+const ICON_SOUND = SVG_HEAD + '<path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+const ICON_MUTED = SVG_HEAD + '<path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>';
+function setMuted(m) {
+  muted = m; localStorage.setItem("muted", m ? "1" : "0");
+  $("mute").innerHTML = m ? ICON_MUTED : ICON_SOUND;
+  $("mute").classList.toggle("off", m);
+}
+$("mute").addEventListener("click", () => { initAudio(); setMuted(!muted); sfx.mode(); });
+setMuted(muted);
+
+for (const b of document.querySelectorAll("#modes button[data-mode]"))
+  b.addEventListener("click", () => { initAudio(); setMode(b.dataset.mode); sfx.mode(); });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "1") setMode("draw");
+  if (e.key === "2") setMode("game");
+  if (e.key === "f" || e.key === "F") document.documentElement.requestFullscreen?.();
+  if (e.key === "m" || e.key === "M") setMuted(!muted);
+});
+setMode("draw");
+
+// Test hook (only with ?debug in the address): lets the loop be driven with synthetic hand data.
+if (location.search.includes("debug"))
+  window.__dbg = { frame, game, handState, setMode, setHands(h) { hands = h; }, get crosses() { return crossCount; }, cam(v) { cameraOn = v; armHelp(); } };
+
+// Keep the phone screen from dimming while someone is drawing.
+function keepAwake() { navigator.wakeLock?.request("screen").catch(() => {}); }
+document.addEventListener("visibilitychange", () => { if (cameraOn && document.visibilityState === "visible") keepAwake(); });
+
+// ---------- boot ----------
+// Download with a live byte count so the start screen can show real progress.
+const SIZES = { wasm: 14665716, model: 7819105 }; // uncompressed sizes of the two big files
+let loadedBytes = 0, shownPct = -1;
+function onBytes(n) {
+  loadedBytes += n;
+  const pct = Math.min(99, Math.floor(loadedBytes / (SIZES.wasm + SIZES.model) * 100));
+  if (pct !== shownPct) {
+    shownPct = pct;
+    setBtn("در حال دریافت… " + fa(pct) + "٪", true);
+    $("bar").firstElementChild.style.width = pct + "%";
+  }
+}
+async function download(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url + " " + res.status);
+  const reader = res.body.getReader(), chunks = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); n += value.length; onBytes(value.length);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out;
+}
+
+async function loadModel() {
+  const fileset = await FilesetResolver.forVisionTasks("./vendor/wasm");
+  const [wasmBytes, modelBytes] = await Promise.all([download(fileset.wasmBinaryPath), download("./vendor/hand_landmarker.task")]);
+  fileset.wasmBinaryPath = URL.createObjectURL(new Blob([wasmBytes], { type: "application/wasm" }));
+  setBtn("آماده‌سازی نهایی…", true);
+  $("bar").firstElementChild.style.width = "100%";
+  $("busy").style.display = "block"; $("tip").style.display = "none"; // the page is about to freeze briefly
+  await new Promise((r) => setTimeout(r, 120)); // let the notice paint before the heavy init blocks the page
+  const make = (delegate) => HandLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetBuffer: modelBytes, delegate },
+    runningMode: "VIDEO", numHands: LITE ? 1 : 2,
+    // Lower tracking thresholds keep the cheap tracker running instead of re-running the slow palm detector.
+    minTrackingConfidence: 0.4, minHandPresenceConfidence: 0.4,
+  });
+  let lm;
+  try { lm = await make("GPU"); } catch (e) { console.warn("GPU delegate failed, using CPU", e); lm = await make("CPU"); }
+  // Warm-up pass: compiles shaders now, so the first camera frame is not delayed.
+  try {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+    c.getContext("2d").fillRect(0, 0, 256, 256);
+    lm.detectForVideo(c, performance.now());
+  } catch (e) { console.warn("warm-up skipped", e); }
+  return lm;
+}
+
+const go = $("go"), err = $("err");
+function setBtn(text, busy) {
+  go.disabled = busy;
+  go.innerHTML = (busy ? '<span class="spin"></span>' : "") + "<span>" + text + "</span>";
+}
+loadModel().then((lm) => {
+  landmarker = lm; window.__modelReady = true;
+  $("bar").style.display = "none";
+  $("busy").style.display = "none"; $("tip").style.display = "";
+  setBtn("شروع کن", false);
+}).catch((e) => {
+  console.error(e);
+  loadFailed = true; $("bar").style.display = "none"; $("busy").style.display = "none";
+  setBtn("تلاش دوباره", false);
+  err.textContent = "دریافت مدل ناموفق بود. اینترنت را بررسی کن و دوباره تلاش کن.";
+});
+
+let loadFailed = false;
+go.addEventListener("click", async () => {
+  if (loadFailed) { location.reload(); return; }
+  initAudio(); sfx.start();
+  err.textContent = "";
+  if (!navigator.mediaDevices?.getUserMedia) {
+    err.textContent = "دوربین فقط روی HTTPS یا localhost در دسترس است."; return;
+  }
+  setBtn("در حال روشن کردن دوربین…", true);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: LITE ? 480 : 1280 }, height: { ideal: LITE ? 360 : 720 }, frameRate: { ideal: 30 }, facingMode: "user" }, audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    if (useRVFC) video.requestVideoFrameCallback(onVideoFrame);
+    cameraOn = true; armHelp(); keepAwake();
+    $("start").style.display = "none";
+    lastHandSeen = performance.now();
+    requestAnimationFrame(frame);
+  } catch (e) {
+    console.error(e);
+    setBtn("شروع کن", false);
+    err.textContent = e.name === "NotAllowedError"
+      ? "اجازه دسترسی به دوربین داده نشد. از نوار آدرس مرورگر اجازه بده."
+      : "دوربین پیدا نشد یا در دسترس نیست (" + e.name + ").";
+  }
+});
+</script>
+</body>
+</html>
